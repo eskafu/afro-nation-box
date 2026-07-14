@@ -519,7 +519,7 @@ document.getElementById('barColor').addEventListener('input', draw);
 document.getElementById('circleColor').addEventListener('input', draw);
 
 // ═══════════ TEXT INPUTS → REDRAW ═══════════
-['franchiseName','charName','charNumber','otherName1','otherNum1','otherName2','otherNum2','bottomText']
+['franchiseName','charName','charNumber','bottomText']
   .forEach(id => document.getElementById(id).addEventListener('input', draw));
 
 // ═══════════ CROP SLIDER HANDLERS ═══════════
@@ -946,6 +946,104 @@ canvas.addEventListener('wheel', function(e) {
   e.preventDefault();
 }, { passive: false });
 
+// ═══════════ ROBUST POINTER INTERACTION ═══════════
+// Uses the canvas' displayed size rather than the internal preview scale.
+function pointerToTemplate(e) {
+  const rect = canvas.getBoundingClientRect();
+  const template = loadedTemplates[currentTab];
+  if (!template || rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: (e.clientX - rect.left) * (template.width / rect.width),
+    y: (e.clientY - rect.top) * (template.height / rect.height),
+    rect
+  };
+}
+
+let pointerDrag = null;
+
+canvas.addEventListener('pointerdown', function(e) {
+  const point = pointerToTemplate(e);
+  if (!point) return;
+
+  if (activeSlot) {
+    const corner = getCornerAt(point.x, point.y, activeSlot);
+    if (corner) {
+      const cs = getCropState(activeSlot);
+      pointerDrag = {
+        slot: activeSlot,
+        type: 'resize',
+        startX: e.clientX,
+        startY: e.clientY,
+        startZoom: cs.zoom
+      };
+      canvas.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+  }
+
+  const slotId = getSlotAt(point.x, point.y);
+  if (!slotId) return;
+
+  setActiveSlot(slotId);
+  document.getElementById('cropPanel').style.display = 'block';
+  const cs = getCropState(slotId);
+  pointerDrag = {
+    slot: slotId,
+    type: 'pan',
+    startX: e.clientX,
+    startY: e.clientY,
+    startPosX: cs.posX,
+    startPosY: cs.posY
+  };
+  canvas.setPointerCapture?.(e.pointerId);
+  canvas.style.cursor = 'grabbing';
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+canvas.addEventListener('pointermove', function(e) {
+  if (!pointerDrag) return;
+  const point = pointerToTemplate(e);
+  const slot = getSlotById(pointerDrag.slot);
+  const img = slot ? loadedImages[slot.key] : null;
+  if (!point || !slot || !img) return;
+
+  const cs = getCropState(pointerDrag.slot);
+  if (pointerDrag.type === 'pan') {
+    const dx = (e.clientX - pointerDrag.startX) * (loadedTemplates[currentTab].width / point.rect.width);
+    const dy = (e.clientY - pointerDrag.startY) * (loadedTemplates[currentTab].height / point.rect.height);
+    const s = slot.spec;
+    const baseScale = Math.min(s.w / img.width, s.h / img.height);
+    const dw = img.width * baseScale * (cs.zoom / 100);
+    const dh = img.height * baseScale * (cs.zoom / 100);
+    cs.posX = Math.min(100, Math.max(-100, pointerDrag.startPosX + dx / Math.max(1, dw - s.w) * 100));
+    cs.posY = Math.min(100, Math.max(-100, pointerDrag.startPosY + dy / Math.max(1, dh - s.h) * 100));
+  } else {
+    const delta = (e.clientX - pointerDrag.startX) + (e.clientY - pointerDrag.startY);
+    cs.zoom = Math.min(400, Math.max(50, Math.round(pointerDrag.startZoom + delta)));
+  }
+
+  updateCropUI();
+  draw();
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+function stopRobustPointer(e) {
+  if (!pointerDrag) return;
+  pointerDrag = null;
+  try { canvas.releasePointerCapture?.(e.pointerId); } catch (_) {}
+  canvas.style.cursor = 'default';
+  autoSave();
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+canvas.addEventListener('pointerup', stopRobustPointer, true);
+canvas.addEventListener('pointercancel', stopRobustPointer, true);
+
 // ═══════════ DOWNLOAD ═══════════
 function downloadCanvas(panel) {
   return new Promise(resolve => {
@@ -1065,7 +1163,7 @@ function saveState() {
     images: {},
   };
   // Texts
-  ['franchiseName','charName','charNumber','otherName1','otherNum1','otherName2','otherNum2','bottomText'].forEach(id => {
+  ['franchiseName','charName','charNumber','bottomText'].forEach(id => {
     state.texts[id] = document.getElementById(id).value;
   });
   // Crop states
@@ -1141,7 +1239,7 @@ function autoSave() {
 }
 
 // Hook into all inputs
-['franchiseName','charName','charNumber','otherName1','otherNum1','otherName2','otherNum2','bottomText'].forEach(id => {
+['franchiseName','charName','charNumber','bottomText'].forEach(id => {
   document.getElementById(id).addEventListener('input', autoSave);
 });
 document.getElementById('cropZoom').addEventListener('input', autoSave);
@@ -1163,13 +1261,6 @@ const origCharImg = document.getElementById('charImage').onchange;
 document.getElementById('charImage').addEventListener('change', function() {
   setTimeout(autoSave, 1000); // wait for image to load
 });
-document.getElementById('otherImg1').addEventListener('change', function() {
-  setTimeout(autoSave, 1000);
-});
-document.getElementById('otherImg2').addEventListener('change', function() {
-  setTimeout(autoSave, 1000);
-});
-
 // Load saved state on startup
 loadState();
 </script>
