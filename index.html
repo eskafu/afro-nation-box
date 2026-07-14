@@ -166,22 +166,25 @@
     <button class="btn secondary" onclick="resetActiveSlot()" style="margin-top:8px;font-size:0.9rem">↺ Reset This Image</button>
   </div>
 
+  <div class="section-title">🎨 Box Colors</div>
+  <div class="info-row">
+    <div class="field">
+      <label>Bar / Background</label>
+      <input type="color" id="barColor" value="#0b2f4e">
+    </div>
+    <div class="field">
+      <label>Number Circle</label>
+      <input type="color" id="circleColor" value="#0b2f4e">
+    </div>
+  </div>
+
   <div class="section-title">💾 Presets</div>
   <button class="btn" onclick="saveAsDefault()" style="font-size:0.9rem;background:#f5c518;color:#1a1a2e">💾 Save Current as Default</button>
   <button class="btn secondary" onclick="applyDefaults()" style="font-size:0.9rem">🔄 Apply Defaults to All</button>
   <small style="color:#8899aa;font-size:0.7rem;text-align:center;display:block">Defaults are auto-applied when you load a new image</small>
 
-  <div class="section-title">👥 Other Characters (Back)</div>
-  <div class="info-row">
-    <div class="field"><label>Other Char 1</label><input type="text" id="otherName1" placeholder="OTHER CHARACTER 1" maxlength="25"></div>
-    <div class="field"><label>Number</label><input type="text" id="otherNum1" placeholder="01" maxlength="3" style="text-align:center"></div>
-  </div>
-  <div class="field"><label>Image 1</label><input type="file" id="otherImg1" accept="image/*"></div>
-  <div class="info-row">
-    <div class="field"><label>Other Char 2</label><input type="text" id="otherName2" placeholder="OTHER CHARACTER 2" maxlength="25"></div>
-    <div class="field"><label>Number</label><input type="text" id="otherNum2" placeholder="02" maxlength="3" style="text-align:center"></div>
-  </div>
-  <div class="field"><label>Image 2</label><input type="file" id="otherImg2" accept="image/*"></div>
+  <div class="section-title">👥 Other Characters (Back) <button onclick="addOtherChar()" style="background:#e94560;color:#fff;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:16px;line-height:1;float:right">+</button></div>
+  <div id="otherCharsContainer"></div>
   <div class="field"><label>Bottom Text</label><input type="text" id="bottomText" value="THIS COOL CUSTOM WAS CREATED BY YOU!" maxlength="50"></div>
 
   <button class="btn" onclick="downloadAll()">⬇ Download All Panels (PNG)</button>
@@ -210,12 +213,98 @@ const SLOTS = {
   charSideF:  { panel:'front', key:'char', spec:{x:1417,y:2841, w:643, h:319},  label:'Right Side' },
   // Back panel
   charBack:   { panel:'back',  key:'char', spec:{x:592, y:847,  w:366, h:994},  label:'Back Character' },
-  other1:     { panel:'back',  key:'other1', spec:{x:1104,y:1322, w:263, h:376}, label:'Other Char 1' },
-  other2:     { panel:'back',  key:'other2', spec:{x:1447,y:1322, w:263, h:377}, label:'Other Char 2' },
   charBottom: { panel:'back',  key:'char', spec:{x:603, y:2219, w:548, h:439},  label:'Bottom Panel' },
   // Side panel
   charSideP:  { panel:'side',  key:'char', spec:{x:903, y:1348, w:599, h:838},  label:'Side Character' },
 };
+
+// ═══════════ DYNAMIC OTHER CHARACTERS ═══════════
+let otherChars = []; // {id, name, number, imageKey}
+let otherCharIdCounter = 0;
+
+function addOtherChar() {
+  const id = otherCharIdCounter++;
+  otherChars.push({ id, name: '', number: '', imageKey: 'other_' + id });
+  renderOtherChars();
+  draw();
+}
+
+function removeOtherChar(id) {
+  const idx = otherChars.findIndex(c => c.id === id);
+  if (idx === -1) return;
+  const imageKey = otherChars[idx].imageKey;
+  delete loadedImages[imageKey];
+  delete cropStates['other_' + id];
+  otherChars.splice(idx, 1);
+  renderOtherChars();
+  draw();
+}
+
+function renderOtherChars() {
+  const container = document.getElementById('otherCharsContainer');
+  container.innerHTML = otherChars.map((c, i) => `
+    <div style="border:1px solid #0f3460;border-radius:6px;padding:8px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="color:#f5c518;font-family:'Bebas Neue',sans-serif;font-size:0.9rem">#${i+1}</span>
+        <button onclick="removeOtherChar(${c.id})" style="background:none;border:none;color:#e94560;cursor:pointer;font-size:18px">&times;</button>
+      </div>
+      <div class="info-row">
+        <div class="field"><input type="text" id="oc_name_${c.id}" placeholder="NAME" maxlength="25" value="${c.name}" oninput="updateOtherChar(${c.id})"></div>
+        <div class="field"><input type="text" id="oc_num_${c.id}" placeholder="##" maxlength="3" value="${c.number}" style="text-align:center;width:50px" oninput="updateOtherChar(${c.id})"></div>
+      </div>
+      <div class="field"><input type="file" id="oc_img_${c.id}" accept="image/*" onchange="uploadOtherImage(${c.id}, this)"></div>
+    </div>
+  `).join('');
+}
+
+function updateOtherChar(id) {
+  const c = otherChars.find(c => c.id === id);
+  if (!c) return;
+  c.name = document.getElementById('oc_name_' + id)?.value || '';
+  c.number = document.getElementById('oc_num_' + id)?.value || '';
+  draw();
+  autoSave();
+}
+
+function uploadOtherImage(id, input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  const c = otherChars.find(c => c.id === id);
+  if (!c) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      loadedImages[c.imageKey] = img;
+      draw();
+      autoSave();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function getOtherCharSlots() {
+  // Generate slots for each other character, distributed horizontally
+  const slots = {};
+  const startX = 1067;
+  const maxW = 698; // available width (1067 to 1765)
+  const count = otherChars.length || 0;
+  if (count === 0) return slots;
+  const gap = 10;
+  const slotW = Math.min(263, (maxW - gap * (count - 1)) / count);
+  const slotH = 377;
+  const y = 1322;
+  otherChars.forEach((c, i) => {
+    slots['other_' + c.id] = {
+      panel: 'back',
+      key: c.imageKey,
+      spec: { x: startX + i * (slotW + gap), y, w: slotW, h: slotH },
+      label: c.name || 'Other #' + (i+1)
+    };
+  });
+  return slots;
+}
 
 // ═══════════ STATE ═══════════
 let currentTab = 'front';
@@ -423,11 +512,11 @@ document.getElementById('charImage').addEventListener('change', async function()
   draw();
   setTimeout(autoSave, 500);
 });
-document.getElementById('otherImg1').addEventListener('change', function() { loadUploadedImage(this, 'other1'); });
-document.getElementById('otherImg2').addEventListener('change', function() { loadUploadedImage(this, 'other2'); });
 document.getElementById('bgStroke').addEventListener('input', function() {
   document.getElementById('strokeVal').textContent = this.value + 'px';
 });
+document.getElementById('barColor').addEventListener('input', draw);
+document.getElementById('circleColor').addEventListener('input', draw);
 
 // ═══════════ TEXT INPUTS → REDRAW ═══════════
 ['franchiseName','charName','charNumber','otherName1','otherNum1','otherName2','otherNum2','bottomText']
@@ -522,6 +611,10 @@ function applyDefaults() {
   autoSave();
 }
 
+function getSlotById(id) {
+  return SLOTS[id] || getOtherCharSlots()[id];
+}
+
 function updateCropUI() {
   const panel = document.getElementById('cropPanel');
   if (!activeSlot) {
@@ -534,7 +627,7 @@ function updateCropUI() {
     return;
   }
   const cs = getCropState(activeSlot);
-  const slot = SLOTS[activeSlot];
+  const slot = getSlotById(activeSlot);
   document.getElementById('slotName').textContent = slot.label;
   document.getElementById('activeSlotLabel').querySelector('.hint').textContent = '';
   document.getElementById('cropZoom').value = cs.zoom;
@@ -567,20 +660,45 @@ function draw() {
   ctx.save();
   ctx.scale(scale, scale);
 
+  // ── Box color overlay ──
+  const barColor = document.getElementById('barColor').value;
+  const circleColor = document.getElementById('circleColor').value;
+  ctx.save();
+  ctx.globalCompositeOperation = 'color';
+  if (currentTab === 'front') {
+    // Cover entire front panel area with bar color (only affects colored pixels)
+    ctx.fillStyle = barColor;
+    ctx.fillRect(78, 1391, 1223, 1708);
+    // Then punch the circles with circle color
+    ctx.fillStyle = circleColor;
+    ctx.beginPath(); ctx.arc(1183, 1520, 110, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(2250, 2992, 120, 0, Math.PI*2); ctx.fill();
+  }
+  if (currentTab === 'back') {
+    ctx.fillStyle = barColor;
+    ctx.fillRect(590, 389, 1175, 1667);
+    ctx.fillStyle = circleColor;
+    ctx.beginPath(); ctx.arc(1620, 1052, 87, 0, Math.PI*2); ctx.fill();
+  }
+  if (currentTab === 'side') {
+    ctx.fillStyle = barColor;
+    ctx.fillRect(740, 867, 919, 1665);
+    ctx.fillStyle = circleColor;
+    ctx.beginPath(); ctx.arc(1196, 2414, 92, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
   // Get text values
   const vals = {
     franchise: document.getElementById('franchiseName').value.toUpperCase(),
     charName: document.getElementById('charName').value.toUpperCase(),
     number: document.getElementById('charNumber').value,
-    other1Name: document.getElementById('otherName1').value.toUpperCase(),
-    other1Num: document.getElementById('otherNum1').value,
-    other2Name: document.getElementById('otherName2').value.toUpperCase(),
-    other2Num: document.getElementById('otherNum2').value,
     bottomText: document.getElementById('bottomText').value.toUpperCase(),
   };
 
   // ── Draw all image slots for current panel ──
-  for (const [slotId, slot] of Object.entries(SLOTS)) {
+  const allSlots = { ...SLOTS, ...getOtherCharSlots() };
+  for (const [slotId, slot] of Object.entries(allSlots)) {
     if (slot.panel !== currentTab) continue;
     const img = loadedImages[slot.key];
     if (!img) continue;
@@ -656,10 +774,15 @@ function draw() {
     drawText(vals.franchise, {x:1185,y:458,w:493,h:254,align:'center'}, 56);
     drawText(vals.charName, {x:1122,y:848,w:587,h:80,align:'center'}, 46);
     drawText(vals.number, {x:1561,y:995,w:122,h:121,align:'center'}, 56);
-    drawText(vals.other1Name, {x:1118,y:1725,w:257,h:110,align:'center'}, 30);
-    drawText(vals.other1Num, {x:1447,y:1265,w:44,h:43,align:'center'}, 22);
-    drawText(vals.other2Name, {x:1451,y:1725,w:262,h:110,align:'center'}, 30);
-    drawText(vals.other2Num, {x:1082,y:1265,w:40,h:43,align:'center'}, 22);
+    // Dynamic other chars
+    otherChars.forEach((c, i) => {
+      const slot = getOtherCharSlots()['other_' + c.id];
+      if (!slot) return;
+      const s = slot.spec;
+      const sx = s.x + s.w/2;
+      drawText(c.name.toUpperCase(), {x: sx - 120, y:1725, w:240, h:110, align:'center'}, 28);
+      drawText(c.number, {x: sx + s.w/2 - 22, y:1265, w:44, h:43, align:'center'}, 22);
+    });
     drawText(vals.bottomText, {x:1154,y:2272,w:536,h:464,align:'center'}, 24);
   }
   if (currentTab === 'side') {
@@ -674,8 +797,8 @@ function draw() {
 const canvas = document.getElementById('previewCanvas');
 
 function getSlotAt(mx, my) {
-  // mx, my in template coordinates
-  const slots = Object.entries(SLOTS).filter(([_, s]) => s.panel === currentTab && loadedImages[s.key]);
+  const allSlots = { ...SLOTS, ...getOtherCharSlots() };
+  const slots = Object.entries(allSlots).filter(([_, s]) => s.panel === currentTab && loadedImages[s.key]);
   // Check from last drawn (topmost) to first
   for (let i = slots.length - 1; i >= 0; i--) {
     const [id, slot] = slots[i];
@@ -686,7 +809,9 @@ function getSlotAt(mx, my) {
 }
 
 function getCornerAt(mx, my, slotId) {
-  const s = SLOTS[slotId].spec;
+  const slot = getSlotById(slotId);
+  if (!slot) return null;
+  const s = slot.spec;
   const hw = 10; // hit area for corners
   const corners = {
     tl: [s.x, s.y],
@@ -750,7 +875,7 @@ canvas.addEventListener('mousemove', function(e) {
 
     if (dragging.type === 'pan') {
       // Convert pixel delta to percentage of overflow
-      const slot = SLOTS[dragging.slot];
+      const slot = getSlotById(dragging.slot);
       const img = loadedImages[slot.key];
       const s = slot.spec;
       const baseScale = Math.min(s.w / img.width, s.h / img.height);
@@ -765,7 +890,7 @@ canvas.addEventListener('mousemove', function(e) {
       cs.posY = Math.min(100, Math.max(-100, dragging.startPosY + pyDelta));
     } else if (dragging.type === 'corner') {
       // Diagonal drag → zoom. Pull away = zoom out, pull towards center = zoom in
-      const slot = SLOTS[dragging.slot];
+      const slot = getSlotById(dragging.slot);
       const s = slot.spec;
       const cx = s.x + s.w / 2;
       const cy = s.y + s.h / 2;
@@ -833,7 +958,8 @@ function downloadCanvas(panel) {
     ctx.drawImage(template, 0, 0);
 
     // Draw images
-    for (const [slotId, slot] of Object.entries(SLOTS)) {
+    const allSlots = { ...SLOTS, ...getOtherCharSlots() };
+    for (const [slotId, slot] of Object.entries(allSlots)) {
       if (slot.panel !== panel) continue;
       const img = loadedImages[slot.key];
       if (!img) continue;
@@ -854,10 +980,6 @@ function downloadCanvas(panel) {
       franchise: document.getElementById('franchiseName').value.toUpperCase(),
       charName: document.getElementById('charName').value.toUpperCase(),
       number: document.getElementById('charNumber').value,
-      other1Name: document.getElementById('otherName1').value.toUpperCase(),
-      other1Num: document.getElementById('otherNum1').value,
-      other2Name: document.getElementById('otherName2').value.toUpperCase(),
-      other2Num: document.getElementById('otherNum2').value,
       bottomText: document.getElementById('bottomText').value.toUpperCase(),
     };
     function dText(text, spec, fs, color, vert) {
@@ -881,10 +1003,14 @@ function downloadCanvas(panel) {
       dText(vals.franchise,{x:1185,y:458,w:493,h:254,align:'center'},56);
       dText(vals.charName,{x:1122,y:848,w:587,h:80,align:'center'},46);
       dText(vals.number,{x:1561,y:995,w:122,h:121,align:'center'},56);
-      dText(vals.other1Name,{x:1118,y:1725,w:257,h:110,align:'center'},30);
-      dText(vals.other1Num,{x:1447,y:1265,w:44,h:43,align:'center'},22);
-      dText(vals.other2Name,{x:1451,y:1725,w:262,h:110,align:'center'},30);
-      dText(vals.other2Num,{x:1082,y:1265,w:40,h:43,align:'center'},22);
+      otherChars.forEach((c, i) => {
+        const slot = getOtherCharSlots()['other_' + c.id];
+        if (!slot) return;
+        const s = slot.spec;
+        const sx = s.x + s.w/2;
+        dText(c.name.toUpperCase(), {x: sx - 120, y:1725, w:240, h:110, align:'center'}, 28);
+        dText(c.number, {x: sx + s.w/2 - 22, y:1265, w:44, h:43, align:'center'}, 22);
+      });
       dText(vals.bottomText,{x:1154,y:2272,w:536,h:464,align:'center'},24);
     }
     if (panel==='side') {
